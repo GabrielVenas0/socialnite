@@ -35,6 +35,7 @@ export type Keys = (
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |
 	'circuloSocialRecorde' |
+	'circuloSocialProgresso' |
 	'socialniteMenuPesquisa' |
 	'socialniteMenuSemPesquisa' |
 	'socialniteConfigAvancado' |

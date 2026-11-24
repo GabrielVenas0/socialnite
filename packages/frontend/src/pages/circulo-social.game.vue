@@ -24,7 +24,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</template>
 		</div>
-		<div :class="$style.dica">{{ faseAtual.nota }}</div>
+		<div v-if="retomado" :class="$style.retomado"><i class="ti ti-player-track-next"></i> Você voltou para o começo da fase {{ fase + 1 }}, com {{ total }} pontos das fases anteriores.</div>
+		<div :class="$style.dica">
+			<i class="ti ti-bulb" :class="$style.dicaIcone"></i>
+			<div><div :class="$style.dicaRotulo">Dica</div><div>{{ faseAtual.nota }}</div></div>
+		</div>
 		<MkButton primary gradate large rounded :class="$style.botao" @click="comecarFase">Começar</MkButton>
 		<div :class="$style.legenda">6 rodadas, da mais fácil para a mais difícil. A rodada n vale 10 × n pontos.</div>
 	</div>
@@ -43,7 +47,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</span>
 		</div>
 		<div :class="$style.pergunta">{{ rodadaAtual.pergunta }}</div>
-		<div :class="$style.dica">{{ rodadaAtual.dica }}</div>
+		<div :class="$style.dica">
+			<i class="ti ti-bulb" :class="$style.dicaIcone"></i>
+			<div><div :class="$style.dicaRotulo">Dica</div><div>{{ rodadaAtual.dica }}</div></div>
+		</div>
 
 		<div v-if="rodadaAtual.tipo === 'escolha'" :class="[$style.opcoes, opcoesCurtas ? $style.opcoesLado : null]">
 			<button
@@ -113,6 +120,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<MkButton v-if="respondida" primary rounded :class="$style.botao" @click="proxima">{{ rodada < 5 ? 'Próxima rodada' : 'Ver resultado da fase' }}</MkButton>
 
+		<!-- Social Nite: quem você segue e quem segue você, à vista em toda rodada (nos dois modos), logo abaixo das respostas -->
+		<div :class="$style.suaRede">
+			<div :class="$style.suaRedeTitulo"><i class="ti ti-users"></i> Sua rede{{ rede.ficticia ? ' · turma fictícia' : '' }}</div>
+			<div v-for="g in gruposDaRede" :key="g.chave" :class="$style.grupo">
+				<div :class="$style.grupoRotulo" :style="{ color: g.cor }"><i :class="g.icone"></i> {{ g.rotulo }}</div>
+				<div :class="$style.grupoPessoas">
+					<span v-for="p in g.pessoas" :key="p.id" :class="$style.chipRede" :style="{ borderColor: g.cor }">
+						<img v-if="p.avatarUrl" :src="p.avatarUrl" :class="$style.avatarMini" alt=""/>
+						<span v-else :class="[$style.avatarMini, $style.iniciaisMini]">{{ iniciais(p.nome) }}</span>
+						{{ p.nome }}
+					</span>
+					<span v-if="g.restantes > 0" :class="$style.vazio">e mais {{ g.restantes }}</span>
+					<span v-if="g.pessoas.length === 0" :class="$style.vazio">ninguém</span>
+				</div>
+			</div>
+		</div>
+
 		<!-- Dica: o mesmo cartão de símbolos do começo da fase, para consultar durante a rodada -->
 		<button class="_button" :class="$style.botaoDica" :aria-expanded="mostrarDica" @click="mostrarDica = !mostrarDica">
 			<i class="ti ti-bulb"></i> {{ mostrarDica ? 'Esconder a dica' : 'Dica: rever os símbolos da fase' }}
@@ -140,6 +164,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<span v-for="i in 3" :key="i" :class="i <= estrelas(pontos[fase]) ? $style.estrelaAcesa : $style.estrelaApagada">★</span>
 		</div>
 		<div :class="$style.legenda">Total até agora: {{ total }} de {{ MAXIMO_TOTAL }}</div>
+		<div v-if="fase < 3" :class="$style.salvo"><i class="ti ti-device-floppy"></i> Progresso salvo. Se sair agora, você continua na fase {{ fase + 2 }}.</div>
+		<div v-if="mensagemRanking" :class="$style.legenda">{{ mensagemRanking }}</div>
 		<MkButton primary gradate large rounded :class="$style.botao" @click="proximaFase">{{ fase < 3 ? `Ir para a fase ${fase + 2}` : 'Ver resultado final' }}</MkButton>
 	</div>
 
@@ -159,7 +185,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<!-- Ranking da semana: aparece no fim de cada fase e no resultado final (documentação, Parte I, seção 4) -->
-	<div v-if="etapa === 'fimFase' || (etapa === 'final' && rankingPronto)" class="_panel" :class="$style.tela">
+	<div v-if="(etapa === 'fimFase' || etapa === 'final') && rankingPronto" class="_panel" :class="$style.tela">
 		<XRanking :key="`${etapa}-${fase}`"/>
 	</div>
 </div>
@@ -176,11 +202,16 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { REGIOES, elementosDaRegiao } from '@/utility/circulo-social/conjuntos.js';
 import { LINHAS, vf } from '@/utility/circulo-social/logica.js';
 import { MAXIMO_POR_FASE, MAXIMO_TOTAL, estrelas, montarFases, pontosDaRodada } from '@/utility/circulo-social/rodadas.js';
-import { guardarRecorde, MODO_DO_RANKING, VERSAO_DO_JOGO } from '@/utility/circulo-social/recorde.js';
+import { apagarProgresso, guardarRecorde, MODO_DO_RANKING, salvarProgresso, VERSAO_DO_JOGO } from '@/utility/circulo-social/recorde.js';
+import type { ModoDoJogo, ProgressoSalvo } from '@/utility/circulo-social/recorde.js';
 
 const props = defineProps<{
 	rede: Rede;
+	/** Social Nite: progresso salvo para continuar do começo da fase em que parou. */
+	progresso?: ProgressoSalvo | null;
 }>();
+
+const modoDoJogo: ModoDoJogo = props.rede.ficticia ? 'ficticia' : 'minha-rede';
 
 const emit = defineEmits<{
 	(ev: 'end'): void;
@@ -197,13 +228,16 @@ function novasFases(): Fase[] {
 }
 
 const fases = ref<Fase[]>(novasFases());
-const fase = ref(0);
+// eslint-disable-next-line vue/no-setup-props-reactivity-loss
+const fase = ref(props.progresso?.fase ?? 0);
+// eslint-disable-next-line vue/no-setup-props-reactivity-loss
+const retomado = ref(props.progresso != null);
 const rodada = ref(0);
 const etapa = ref<Etapa>('cartao');
-const pontos = ref([0, 0, 0, 0]);
-const resultados = ref<boolean[][]>([[], [], [], []]);
-// O registro no ranking exige o horário de início da partida como semente.
-const semente = ref(Date.now().toString());
+// eslint-disable-next-line vue/no-setup-props-reactivity-loss
+const pontos = ref(props.progresso ? [...props.progresso.pontos] : [0, 0, 0, 0]);
+// eslint-disable-next-line vue/no-setup-props-reactivity-loss
+const resultados = ref<boolean[][]>(props.progresso ? props.progresso.resultados.map(r => [...r]) : [[], [], [], []]);
 const mensagemRanking = ref('');
 // No resultado final, o ranking só aparece depois do envio, para já trazer a pontuação nova.
 const rankingPronto = ref(false);
@@ -227,6 +261,27 @@ const pessoaAtual = computed((): Pessoa | null => {
 	const r = rodadaAtual.value;
 	if (r.tipo === 'tabela' || r.pessoa == null) return null;
 	return props.rede.pessoas.get(r.pessoa) ?? null;
+});
+
+// Social Nite: painel "Sua rede". Em rede grande, mostra até 12 por grupo.
+const MAX_POR_GRUPO = 12;
+const gruposDaRede = computed(() => {
+	const r = props.rede;
+	const pessoas = (ids: string[]) => ids.map(id => r.pessoas.get(id)).filter((p): p is Pessoa => p != null);
+	const grupo = (chave: string, rotulo: string, icone: string, cor: string, ids: string[]) => {
+		const todos = pessoas(ids);
+		return { chave, rotulo, icone, cor, pessoas: todos.slice(0, MAX_POR_GRUPO), restantes: Math.max(0, todos.length - MAX_POR_GRUPO) };
+	};
+	const S = [...r.S];
+	const G = [...r.G];
+	const grupos = [
+		grupo('mutuos', 'Vocês se seguem', 'ti ti-arrows-exchange', '#2fbf71', S.filter(id => r.G.has(id))),
+		grupo('soTeSegue', 'Só te segue (você não segue de volta)', 'ti ti-arrow-left', '#f0a020', S.filter(id => !r.G.has(id))),
+		grupo('voceSegue', 'Você segue (não te segue de volta)', 'ti ti-arrow-right', '#3d8bfd', G.filter(id => !r.S.has(id))),
+	];
+	if (r.M.size > 0) grupos.push(grupo('silenciados', 'Você silenciou', 'ti ti-volume-3', '#8a8f98', [...r.M]));
+	if (r.B.size > 0) grupos.push(grupo('bloqueados', 'Você bloqueou', 'ti ti-ban', '#e5484d', [...r.B]));
+	return grupos;
 });
 
 const opcoesCurtas = computed(() => {
@@ -379,7 +434,43 @@ function proxima() {
 		limparRodada();
 	} else {
 		etapa.value = 'fimFase';
+		void terminarFase();
 	}
+}
+
+// Social Nite: no fim de cada fase o progresso fica salvo (quem sair volta para o começo
+// da próxima) e o total até aqui vai para o ranking, nos dois modos.
+async function terminarFase() {
+	retomado.value = false;
+	guardarRecorde(total.value);
+	if (fase.value < 3) {
+		salvarProgresso(modoDoJogo, { fase: fase.value + 1, pontos: [...pontos.value], resultados: resultados.value.map(r => [...r]), salvoEm: Date.now() });
+	} else {
+		apagarProgresso(modoDoJogo);
+	}
+	await enviarAoRanking();
+}
+
+async function enviarAoRanking() {
+	rankingPronto.value = false;
+	mensagemRanking.value = 'Enviando a pontuação para o ranking…';
+	try {
+		await misskeyApi('bubble-game/register', {
+			// o servidor aceita como semente um horário das últimas 5 horas
+			seed: Date.now().toString(),
+			score: total.value,
+			gameMode: MODO_DO_RANKING,
+			gameVersion: VERSAO_DO_JOGO,
+			// primeira linha: [0, modo (1 = fictícia), fase concluída]; depois [fase, rodada, acertou]
+			logs: [[0, props.rede.ficticia ? 1 : 0, fase.value + 1], ...resultados.value.flatMap((rs, f) => rs.map((certo, r) => [f + 1, r + 1, certo ? 1 : 0]))],
+		});
+		mensagemRanking.value = `Seus ${total.value} pontos foram para o ranking da semana do Nite Games.`;
+	} catch {
+		mensagemRanking.value = fase.value < 3
+			? 'Não deu para enviar agora; a pontuação vai junto no fim da próxima fase.'
+			: 'Não deu para enviar a pontuação agora. Tente de novo em outra partida.';
+	}
+	rankingPronto.value = true;
 }
 
 function proximaFase() {
@@ -392,27 +483,9 @@ function proximaFase() {
 	}
 }
 
-async function encerrar() {
+function encerrar() {
+	// a pontuação já foi para o ranking no fim da fase 4 (terminarFase)
 	guardarRecorde(total.value);
-	if (props.rede.ficticia) {
-		mensagemRanking.value = 'No modo Turma fictícia a pontuação não vai para o ranking.';
-		rankingPronto.value = true;
-		return;
-	}
-	mensagemRanking.value = 'Enviando a pontuação para o ranking…';
-	try {
-		await misskeyApi('bubble-game/register', {
-			seed: semente.value,
-			score: total.value,
-			gameMode: MODO_DO_RANKING,
-			gameVersion: VERSAO_DO_JOGO,
-			logs: resultados.value.flatMap((rs, f) => rs.map((certo, r) => [f + 1, r + 1, certo ? 1 : 0])),
-		});
-		mensagemRanking.value = 'Pontuação enviada para o ranking da semana do Nite Games.';
-	} catch {
-		mensagemRanking.value = 'Não deu para enviar a pontuação agora. Tente de novo em outra partida.';
-	}
-	rankingPronto.value = true;
 }
 
 function jogarDeNovo() {
@@ -420,7 +493,8 @@ function jogarDeNovo() {
 	fase.value = 0;
 	pontos.value = [0, 0, 0, 0];
 	resultados.value = [[], [], [], []];
-	semente.value = Date.now().toString();
+	apagarProgresso(modoDoJogo);
+	retomado.value = false;
 	mensagemRanking.value = '';
 	rankingPronto.value = false;
 	limparRodada();
@@ -494,13 +568,110 @@ function sair() {
 	color: var(--MI_THEME-accent);
 }
 
+// Social Nite: dica bem à vista no computador e no celular (ícone, rótulo e contraste).
 .dica {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-fg);
+	border: 1px solid var(--MI_THEME-accent);
+	border-left-width: 5px;
+	border-radius: 10px;
+	padding: 12px 14px;
+	font-size: 1em;
+	line-height: 1.55;
+}
+
+.dicaIcone {
+	flex-shrink: 0;
+	margin-top: 1px;
+	font-size: 1.5em;
+	color: var(--MI_THEME-accent);
+}
+
+.dicaRotulo {
+	margin-bottom: 2px;
+	font-size: 0.8em;
+	font-weight: bold;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--MI_THEME-accent);
+}
+
+.suaRede {
+	display: grid;
+	gap: 10px;
+	padding: 12px;
+	border: 1px solid var(--MI_THEME-divider);
+	border-radius: 10px;
+}
+
+.suaRedeTitulo {
+	font-size: 0.9em;
+	font-weight: bold;
+}
+
+.grupo {
+	display: grid;
+	gap: 5px;
+}
+
+.grupoRotulo {
+	font-size: 0.8em;
+	font-weight: bold;
+}
+
+.grupoPessoas {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.chipRede {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 10px 2px 2px;
+	border: 2px solid;
+	border-radius: 999px;
+	font-size: 0.85em;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.avatarMini {
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	object-fit: cover;
+}
+
+.iniciaisMini {
+	display: inline-grid;
+	place-items: center;
+	font-size: 0.65em;
+	font-weight: bold;
 	background: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
-	border-radius: 10px;
+}
+
+.vazio {
+	align-self: center;
+	font-size: 0.8em;
+	opacity: 0.6;
+}
+
+.retomado,
+.salvo {
+	display: flex;
+	gap: 8px;
+	align-items: center;
 	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--MI_THEME-accentedBg);
 	font-size: 0.9em;
-	line-height: 1.5;
 }
 
 .botao {

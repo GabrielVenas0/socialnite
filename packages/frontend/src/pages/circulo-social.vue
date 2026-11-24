@@ -38,10 +38,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 						>
 							<i class="ti ti-school"></i>
 							<b>Turma fictícia</b>
-							<span>Ana, Bia, Caio, Duda, Edu e Fabi. Bom para treinar e para apresentar. Não vale para o ranking.</span>
+							<span>Ana, Bia, Caio, Duda, Edu e Fabi. Bom para treinar e para apresentar. Também vale para o ranking.</span>
 						</button>
 					</div>
-					<MkButton primary gradate large rounded :class="$style.jogar" @click="jogar">
+					<!-- Social Nite: continua do começo da fase em que parou (progresso salvo por modo) -->
+					<template v-if="progresso">
+						<MkButton primary gradate large rounded :class="$style.jogar" @click="jogar(true)">
+							<i class="ti ti-player-play"></i> Continuar da fase {{ progresso.fase + 1 }} ({{ progresso.pontos.reduce((a, b) => a + b, 0) }} pontos)
+						</MkButton>
+						<MkButton rounded :class="$style.jogar" @click="comecarDoZero">
+							<i class="ti ti-refresh"></i> Começar do zero
+						</MkButton>
+					</template>
+					<MkButton v-else primary gradate large rounded :class="$style.jogar" @click="jogar(false)">
 						<i class="ti ti-player-play"></i> Jogar
 					</MkButton>
 					<div v-if="recorde > 0" :class="$style.recorde"><i class="ti ti-trophy"></i> Seu recorde neste aparelho: {{ recorde }} de 840</div>
@@ -54,6 +63,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<li>Cada fase começa com um cartão que explica os símbolos.</li>
 						<li>Cada fase tem 6 rodadas, da mais fácil para a mais difícil. A rodada n vale 10 × n pontos.</li>
 						<li>Errou? O jogo explica a resposta e segue para a próxima.</li>
+						<li>O progresso fica salvo no fim de cada fase: se sair no meio de uma fase, você volta para o começo dela.</li>
+						<li>Os dois modos valem para o ranking da semana, e a pontuação vai no fim de cada fase.</li>
 					</ol>
 				</div>
 
@@ -63,7 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 		<div v-else class="_spacer" style="--MI_SPACER-w: 600px;">
-			<XGame :rede="rede" @end="aoTerminar"/>
+			<XGame :rede="rede" :progresso="progressoInicial" @end="aoTerminar"/>
 		</div>
 	</Transition>
 </PageWithHeader>
@@ -78,7 +89,8 @@ import MkButton from '@/components/MkButton.vue';
 import { definePage } from '@/page.js';
 import { $i } from '@/i.js';
 import { lerMinhaRede, redeFicticia, redeServe } from '@/utility/circulo-social/dados.js';
-import { lerRecorde } from '@/utility/circulo-social/recorde.js';
+import { apagarProgresso, lerProgresso, lerRecorde } from '@/utility/circulo-social/recorde.js';
+import type { ProgressoSalvo } from '@/utility/circulo-social/recorde.js';
 
 const modo = ref<'minha-rede' | 'ficticia'>('ficticia');
 const minhaRede = ref<Rede | null>(null);
@@ -86,6 +98,14 @@ const carregando = ref(true);
 const falhou = ref(false);
 const rede = ref<Rede | null>(null);
 const recorde = ref(lerRecorde());
+// O progresso fica no aparelho (localStorage); `versaoProgresso` força reler ao voltar do jogo.
+const versaoProgresso = ref(0);
+const progresso = computed((): ProgressoSalvo | null => {
+	void versaoProgresso.value;
+	const jogaComMinhaRede = modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value;
+	return lerProgresso(jogaComMinhaRede ? 'minha-rede' : 'ficticia');
+});
+const progressoInicial = ref<ProgressoSalvo | null>(null);
 
 const minhaRedeServe = computed(() => minhaRede.value != null && redeServe(minhaRede.value));
 
@@ -113,13 +133,22 @@ onMounted(async () => {
 	}
 });
 
-function jogar() {
+function jogar(continuar: boolean) {
+	progressoInicial.value = continuar ? progresso.value : null;
 	rede.value = modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value ? minhaRede.value : redeFicticia();
+}
+
+function comecarDoZero() {
+	const jogaComMinhaRede = modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value;
+	apagarProgresso(jogaComMinhaRede ? 'minha-rede' : 'ficticia');
+	versaoProgresso.value++;
+	jogar(false);
 }
 
 function aoTerminar() {
 	rede.value = null;
 	recorde.value = lerRecorde();
+	versaoProgresso.value++;
 	// O ranking (XRanking) recarrega sozinho: a tela inicial é montada de novo ao voltar.
 }
 

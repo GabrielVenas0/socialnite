@@ -67,13 +67,25 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				order: {
 					score: 'DESC',
 				},
-				take: 10,
+				// Social Nite: busca mais registros e fica com o melhor de cada pessoa, para o
+				// ranking ter uma linha por pessoa (o Círculo Social envia a pontuação ao fim
+				// de cada fase, então a mesma pessoa tem vários registros na semana).
+				take: 300,
 				relations: ['user'],
 			});
 
-			const users = await this.userEntityService.packMany(records.map(r => r.user!), null);
+			const melhores: typeof records = [];
+			const vistos = new Set<string>();
+			for (const r of records) {
+				if (vistos.has(r.userId)) continue;
+				vistos.add(r.userId);
+				melhores.push(r);
+				if (melhores.length === 10) break;
+			}
 
-			return records.map(r => ({
+			const users = await this.userEntityService.packMany(melhores.map(r => r.user!), null);
+
+			return melhores.map(r => ({
 				id: r.id,
 				score: r.score,
 				user: users.find(u => u.id === r.user!.id),
