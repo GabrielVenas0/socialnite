@@ -1991,6 +1991,14 @@ _achievements:
       title: "🤯 Duplo"
       description: "Dois dos maiores objetos do Bubble Game ao mesmo tempo."
       flavor: "Dá para encher uma lancheira com esses 🤯🤯."
+    _circuloSocialComplete:
+      title: "Círculo completo"
+      description: "Terminou as 4 fases do Círculo Social."
+      flavor: "Conjuntos, Venn, tabela-verdade e quantificadores na mesma partida."
+    _circuloSocialPerfect:
+      title: "Mestre dos conjuntos"
+      description: "Fez 840 de 840 pontos no Círculo Social."
+      flavor: "Nenhum erro em 24 rodadas."
 _role:
   new: "Novo cargo"
   edit: "Editar cargo"

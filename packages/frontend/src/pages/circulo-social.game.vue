@@ -199,6 +199,7 @@ import type { Regiao } from '@/utility/circulo-social/conjuntos.js';
 import type { Fase, RodadaRegiao, RodadaTabela } from '@/utility/circulo-social/rodadas.js';
 import MkButton from '@/components/MkButton.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { claimAchievement } from '@/utility/achievements.js';
 import { REGIOES, elementosDaRegiao } from '@/utility/circulo-social/conjuntos.js';
 import { LINHAS, vf } from '@/utility/circulo-social/logica.js';
 import { MAXIMO_POR_FASE, MAXIMO_TOTAL, estrelas, montarFases, pontosDaRodada } from '@/utility/circulo-social/rodadas.js';
@@ -447,6 +448,9 @@ async function terminarFase() {
 		salvarProgresso(modoDoJogo, { fase: fase.value + 1, pontos: [...pontos.value], resultados: resultados.value.map(r => [...r]), salvoEm: Date.now() });
 	} else {
 		apagarProgresso(modoDoJogo);
+		// Social Nite: conquistas do Círculo Social
+		claimAchievement('circuloSocialComplete');
+		if (total.value === MAXIMO_TOTAL) claimAchievement('circuloSocialPerfect');
 	}
 	await enviarAoRanking();
 }
@@ -456,8 +460,9 @@ async function enviarAoRanking() {
 	mensagemRanking.value = 'Enviando a pontuação para o ranking…';
 	try {
 		await misskeyApi('bubble-game/register', {
-			// o servidor aceita como semente um horário das últimas 5 horas
-			seed: Date.now().toString(),
+			// O servidor aceita como semente um horário das últimas 5 horas e recusa horário
+			// "no futuro". Vai 5 minutos para trás, para aparelho com relógio adiantado.
+			seed: (Date.now() - 5 * 60 * 1000).toString(),
 			score: total.value,
 			gameMode: MODO_DO_RANKING,
 			gameVersion: VERSAO_DO_JOGO,

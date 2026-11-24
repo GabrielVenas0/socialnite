@@ -81,7 +81,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import XGame from './circulo-social.game.vue';
 import XRanking from './circulo-social.ranking.vue';
 import type { Rede } from '@/utility/circulo-social/dados.js';
@@ -98,13 +98,8 @@ const carregando = ref(true);
 const falhou = ref(false);
 const rede = ref<Rede | null>(null);
 const recorde = ref(lerRecorde());
-// O progresso fica no aparelho (localStorage); `versaoProgresso` força reler ao voltar do jogo.
-const versaoProgresso = ref(0);
-const progresso = computed((): ProgressoSalvo | null => {
-	void versaoProgresso.value;
-	const jogaComMinhaRede = modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value;
-	return lerProgresso(jogaComMinhaRede ? 'minha-rede' : 'ficticia');
-});
+// O progresso vem da conta (vale em qualquer aparelho); é relido ao trocar de modo e ao voltar do jogo.
+const progresso = ref<ProgressoSalvo | null>(null);
 const progressoInicial = ref<ProgressoSalvo | null>(null);
 
 const minhaRedeServe = computed(() => minhaRede.value != null && redeServe(minhaRede.value));
@@ -139,16 +134,25 @@ function jogar(continuar: boolean) {
 }
 
 function comecarDoZero() {
-	const jogaComMinhaRede = modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value;
-	apagarProgresso(jogaComMinhaRede ? 'minha-rede' : 'ficticia');
-	versaoProgresso.value++;
+	apagarProgresso(modoQueJoga.value);
+	progresso.value = null;
 	jogar(false);
 }
+
+const modoQueJoga = computed(() => (modo.value === 'minha-rede' && minhaRede.value != null && minhaRedeServe.value ? 'minha-rede' : 'ficticia'));
+
+async function carregarProgresso() {
+	const m = modoQueJoga.value;
+	const p = await lerProgresso(m);
+	if (m === modoQueJoga.value) progresso.value = p;
+}
+
+watch(modoQueJoga, () => { void carregarProgresso(); }, { immediate: true });
 
 function aoTerminar() {
 	rede.value = null;
 	recorde.value = lerRecorde();
-	versaoProgresso.value++;
+	void carregarProgresso();
 	// O ranking (XRanking) recarrega sozinho: a tela inicial é montada de novo ao voltar.
 }
 

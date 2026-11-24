@@ -1991,6 +1991,14 @@ _achievements:
       title: "Double🤯"
       description: "Two of the biggest objects in the bubble game at the same time"
       flavor: "You can fill a lunch box like this 🤯 🤯 a bit."
+    _circuloSocialComplete:
+      title: "Full circle"
+      description: "Finished the 4 phases of Círculo Social."
+      flavor: "Sets, Venn, truth tables and quantifiers in one game."
+    _circuloSocialPerfect:
+      title: "Master of sets"
+      description: "Scored 840 out of 840 in Círculo Social."
+      flavor: "No mistakes in 24 rounds."
 _role:
   new: "New role"
   edit: "Edit role"
