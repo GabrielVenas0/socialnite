@@ -716,9 +716,9 @@ export class DriveService {
 			file.url = perceptualMatch.url;
 			file.thumbnailUrl = perceptualMatch.thumbnailUrl;
 			file.webpublicUrl = perceptualMatch.webpublicUrl;
-			file.accessKey = perceptualMatch.accessKey;
-			file.thumbnailAccessKey = perceptualMatch.thumbnailAccessKey;
-			file.webpublicAccessKey = perceptualMatch.webpublicAccessKey;
+			file.accessKey = randomUUID();
+			file.thumbnailAccessKey = 'thumbnail-' + randomUUID();
+			file.webpublicAccessKey = 'webpublic-' + randomUUID();
 			file.webpublicType = perceptualMatch.webpublicType;
 			file.name = detectedName;
 			file.type = perceptualMatch.type;

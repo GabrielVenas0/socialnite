@@ -3,7 +3,7 @@ import pluginReplace from '@rollup/plugin-replace';
 import pluginVue from '@vitejs/plugin-vue';
 import pluginGlsl from 'vite-plugin-glsl';
 import { defineConfig } from 'vite';
-import type { UserConfig } from 'vite';
+import type { UserConfig } from 'vitest/config';
 import * as yaml from 'js-yaml';
 import { promises as fsp } from 'fs';
 
@@ -17,7 +17,9 @@ import type { Options as SearchIndexOptions } from './lib/vite-plugin-create-sea
 import pluginWatchLocales from './lib/vite-plugin-watch-locales.js';
 import { pluginRemoveUnrefI18n } from '../frontend-builder/rollup-plugin-remove-unref-i18n.js';
 
-const url = process.env.NODE_ENV === 'development' ? yaml.load(await fsp.readFile('../../.config/default.yml', 'utf-8')).url : null;
+const url = process.env.NODE_ENV === 'development'
+	? (yaml.load(await fsp.readFile('../../.config/default.yml', 'utf-8')) as { url?: string } | undefined)?.url ?? null
+	: null;
 const host = url ? (new URL(url)).hostname : undefined;
 
 const extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json', '.json5', '.svg', '.sass', '.scss', '.css', '.vue'];
@@ -42,7 +44,7 @@ export const searchIndexes = [{
  * CDNを使わずにバンドルしたい場合、以下の配列から該当要素を削除orコメントアウトすればOK
  */
 const externalPackages = [
-	// shiki（コードブロックのシンタックスハイライトで使用中）はテーマ・言語の定義の容量が大きいため、それらはCDNから読み込む
+	// shiki（コードブロックのシンタックスハイライトで使用中）はテーマ・言語の定義の容量が大きいため、はCDNから読み込む
 	{
 		name: 'shiki',
 		match: /^shiki\/(?<subPkg>(langs|themes))$/,
@@ -101,9 +103,9 @@ export function getConfig(): UserConfig {
 			port: 5173,
 			strictPort: true,
 			hmr: {
-				// バックエンド経由での起動時、Viteは5173経由でアセットを参照していると思い込んでいるが実際は3000から配信される
-				// そのため、バックエンドのWSサーバーにHMRのWSリクエストが吸収されてしまい、正しくHMRが機能しない
-				// クライアント側のWSポートをViteサーバーのポートに強制させることで、正しくHMRが機能するようになる
+				// バックエンド経由での起動時、Viteは5173経由でアセットを参照していると勘違いしているが実際は3000から配信される
+				// のため、バックエンドのWSサーバーにHMRのWSリクエストが送信されてしまい、正しくHMRが機能しない
+				// クライアント側のWSルール強制させることで、正しくHMRが機能するようになる
 				clientPort: 5173,
 			},
 			headers: { // なんか効かない
@@ -157,11 +159,6 @@ export function getConfig(): UserConfig {
 					} else {
 						return id;
 					}
-				},
-			},
-			preprocessorOptions: {
-				scss: {
-					api: 'modern-compiler',
 				},
 			},
 		},
