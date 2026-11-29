@@ -143,8 +143,8 @@ h2 { margin: 0 0 18px; text-transform: uppercase; letter-spacing: .035em; font-s
 .operations button:disabled { opacity: .5; cursor: not-allowed; }
 .operations button span { opacity: .85; }
 .results h2 { font-size: 1.3rem; text-transform: none; margin: 28px 0 18px; }
-.result-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, .8fr); gap: 18px; align-items: center; }
-.diagram-panel { min-width: 0; margin: 0; padding: 20px 12px 6px; }
+.result-layout { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(220px, .8fr); gap: 18px; align-items: center; }
+.diagram-panel { min-width: 0; margin: 0; padding: 20px clamp(8px, 2vw, 20px) 6px; }
 .description { border: 1px solid transparent; border-radius: 18px; padding: 22px; background: linear-gradient(var(--MI_THEME-panel), var(--MI_THEME-panel)) padding-box, linear-gradient(135deg, #8538ff, #e43ca9) border-box; }
 .description h3 { margin: 0 0 10px; }
 .description p { line-height: 1.55; margin: 0; }
