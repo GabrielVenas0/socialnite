@@ -34,6 +34,12 @@ export type Keys = (
 	'latestPreferencesUpdate' |
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |
+	'circuloSocialRecorde' |
+	'circuloSocialProgresso' |
+	'socialniteMenuPesquisa' |
+	'socialniteMenuSemPesquisa' |
+	'socialniteConfigAvancado' |
+	'socialniteMenuJogos' |
 	`miux:${string}` |
 	`ui:folder:${string}` |
 	`themes:${string}` | // DEPRECATED

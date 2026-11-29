@@ -16,7 +16,6 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { store } from '@/store.js';
 import { miLocalStorage } from '@/local-storage.js';
-import { getUserMenu } from '@/utility/get-user-menu.js';
 import { clipsCache, favoritedChannelsCache } from '@/cache.js';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
 import { isSupportShare } from '@/utility/navigator.js';
@@ -373,12 +372,8 @@ export function getNoteMenu(props: {
 					window.open(link, '_blank', 'noopener');
 				},
 			});
-		} else {
-			const embedMenu = getNoteEmbedCodeMenu(appearNote, i18n.ts.embed);
-			if (embedMenu != null) {
-				menuItems.push(embedMenu);
-			}
 		}
+		// Social Nite: "Embed" (código para colar o post em outro site) saiu do menu.
 
 		if (isSupportShare()) {
 			menuItems.push({
@@ -398,15 +393,8 @@ export function getNoteMenu(props: {
 
 		menuItems.push({ type: 'divider' });
 
-		menuItems.push(statePromise.then(state => state.isFavorited ? {
-			icon: 'ti ti-star-off',
-			text: i18n.ts.unfavorite,
-			action: () => toggleFavorite(false),
-		} : {
-			icon: 'ti ti-star',
-			text: i18n.ts.favorite,
-			action: () => toggleFavorite(true),
-		}));
+		// Social Nite: "Favoritos" saiu do menu — usuário comum não tem página para ver os
+		// favoritos; para guardar um post, use "Notas Salvas".
 
 		menuItems.push({
 			type: 'parent',
@@ -441,17 +429,7 @@ export function getNoteMenu(props: {
 			}
 		}
 
-		menuItems.push({
-			type: 'parent',
-			icon: 'ti ti-user',
-			text: i18n.ts.user,
-			children: async () => {
-				const user = appearNote.userId === $i?.id ? $i : await misskeyApi('users/show', { userId: appearNote.userId });
-				const { menu, cleanup } = getUserMenu(user);
-				cleanups.push(cleanup);
-				return menu;
-			},
-		});
+		// Social Nite: o submenu "Usuário" saiu do "⋯" da publicação (fica no perfil da pessoa).
 
 		if (appearNote.userId !== $i.id) {
 			menuItems.push({ type: 'divider' });
@@ -534,12 +512,8 @@ export function getNoteMenu(props: {
 					window.open(link, '_blank', 'noopener');
 				},
 			});
-		} else {
-			const embedMenu = getNoteEmbedCodeMenu(appearNote, i18n.ts.embed);
-			if (embedMenu != null) {
-				menuItems.push(embedMenu);
-			}
 		}
+		// Social Nite: "Embed" (código para colar o post em outro site) saiu do menu.
 	}
 
 	const noteActions = getPluginHandlers('note_action');

@@ -10,6 +10,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div class="body">
 				<div v-if="!narrow || currentPage?.route.name == null" class="nav">
 					<div class="_gaps_s">
+						<!-- Social Nite: a página de Perfil reúne o perfil e as configurações -->
+						<div v-if="$i" class="_panel cartaoPerfil">
+							<MkAvatar :user="$i" class="cartaoAvatar" :preview="false"/>
+							<div class="cartaoInfo">
+								<MkUserName :user="$i" class="cartaoNome" :nowrap="true"/>
+								<div class="cartaoAcct">@{{ $i.username }}</div>
+								<div class="cartaoSub">Seu perfil e as configurações da conta</div>
+							</div>
+						</div>
+						<div v-if="$i" class="_buttons cartaoBotoes">
+							<MkButton primary rounded small link to="/settings/profile"><i class="ti ti-pencil"></i> Editar perfil</MkButton>
+							<MkButton rounded small link :to="`/@${$i.username}`"><i class="ti ti-user"></i> Ver meu perfil</MkButton>
+						</div>
 						<MkInfo v-if="emailNotConfigured" warn class="info">{{ i18n.ts.emailNotConfiguredWarning }} <MkA to="/settings/email" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
 						<MkInfo v-if="!store.r.enablePreferencesAutoCloudBackup.value && store.r.showPreferencesAutoCloudBackupSuggestion.value" class="info">
 							<div>{{ i18n.ts._preferencesBackup.autoPreferencesBackupIsNotEnabledForThisDevice }}</div>
@@ -35,6 +48,7 @@ import type { PageMetadata } from '@/page.js';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
 import { i18n } from '@/i18n.js';
 import MkInfo from '@/components/MkInfo.vue';
+import MkButton from '@/components/MkButton.vue';
 import MkSuperMenu from '@/components/MkSuperMenu.vue';
 import { $i } from '@/i.js';
 import { clearCache } from '@/utility/clear-cache.js';
@@ -44,14 +58,15 @@ import * as os from '@/os.js';
 import { useRouter } from '@/router.js';
 import { enableAutoBackup, getPreferencesProfileMenu } from '@/preferences/utility.js';
 import { store } from '@/store.js';
+import { miLocalStorage } from '@/local-storage.js';
 import { signout } from '@/signout.js';
 import { genSearchIndexes } from '@/utility/inapp-search.js';
 
 const searchIndex = await import('search-index:settings').then(({ searchIndexes }) => genSearchIndexes(searchIndexes));
 
 const indexInfo = {
-	title: i18n.ts.settings,
-	icon: 'ti ti-settings',
+	title: 'Perfil e configurações',
+	icon: 'ti ti-user',
 	hideHeader: true,
 };
 const INFO = ref<PageMetadata>(indexInfo);
@@ -74,7 +89,17 @@ function skipAutoBackup() {
 	store.set('showPreferencesAutoCloudBackupSuggestion', false);
 }
 
+// Social Nite: o menu de Configurações tinha 15 itens soltos. Agora são grupos com nome,
+// e o que é técnico fica em "Avançado", que só abre quando a pessoa pede.
+const mostrarAvancado = ref(miLocalStorage.getItem('socialniteConfigAvancado') === '1');
+
+function alternarAvancado() {
+	mostrarAvancado.value = !mostrarAvancado.value;
+	miLocalStorage.setItem('socialniteConfigAvancado', mostrarAvancado.value ? '1' : '0');
+}
+
 const menuDef = computed<SuperMenuDef[]>(() => [{
+	title: 'Conta',
 	items: [{
 		icon: 'ti ti-user',
 		text: i18n.ts.profile,
@@ -102,70 +127,80 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 		active: currentPage.value?.route.name === 'security',
 	}],
 }, {
+	title: 'Aparência',
+	items: [{
+		icon: 'ti ti-palette',
+		text: i18n.ts.theme,
+		to: '/settings/theme',
+		active: currentPage.value?.route.name === 'theme',
+	}, {
+		icon: 'ti ti-music',
+		text: i18n.ts.sounds,
+		to: '/settings/sounds',
+		active: currentPage.value?.route.name === 'sounds',
+	}, {
+		icon: 'ti ti-mood-happy',
+		text: i18n.ts.emojiPalette,
+		to: '/settings/emoji-palette',
+		active: currentPage.value?.route.name === 'emoji-palette',
+	}],
+}, {
+	title: 'Geral',
 	items: [{
 		icon: 'ti ti-adjustments',
 		text: i18n.ts.preferences,
 		to: '/settings/preferences',
 		active: currentPage.value?.route.name === 'preferences',
 	}, {
-		icon: 'ti ti-palette',
-		text: i18n.ts.theme,
-		to: '/settings/theme',
-		active: currentPage.value?.route.name === 'theme',
-	}, {
-		icon: 'ti ti-mood-happy',
-		text: i18n.ts.emojiPalette,
-		to: '/settings/emoji-palette',
-		active: currentPage.value?.route.name === 'emoji-palette',
-	}, {
-		icon: 'ti ti-music',
-		text: i18n.ts.sounds,
-		to: '/settings/sounds',
-		active: currentPage.value?.route.name === 'sounds',
-	}, ...($i?.isAdmin ? [{
-		// Social Nite: Plugins roda código de terceiros no cliente — administração apenas.
-		icon: 'ti ti-plug',
-		text: i18n.ts.plugins,
-		to: '/settings/plugin',
-		active: currentPage.value?.route.name === 'plugin',
-	}] : [])],
-}, {
-	items: [{
-		icon: 'ti ti-cloud',
-		text: i18n.ts.drive,
-		to: '/settings/drive',
-		active: currentPage.value?.route.name === 'drive',
-	}, {
 		icon: 'ti ti-ban',
 		text: i18n.ts.muteAndBlock,
 		to: '/settings/mute-block',
 		active: currentPage.value?.route.name === 'mute-block',
-	}, ...($i?.isAdmin ? [{
-		// Social Nite: Integração de serviço expõe o Console de API — administração apenas.
-		icon: 'ti ti-link',
-		text: i18n.ts._settings.serviceConnection,
-		to: '/settings/connect',
-		active: currentPage.value?.route.name === 'connect',
-	}] : []), {
+	}, {
+		icon: 'ti ti-cloud',
+		text: i18n.ts.drive,
+		to: '/settings/drive',
+		active: currentPage.value?.route.name === 'drive',
+	}],
+}, {
+	title: 'Avançado',
+	items: [{
+		type: 'button',
+		icon: mostrarAvancado.value ? 'ti ti-chevron-up' : 'ti ti-chevron-down',
+		text: mostrarAvancado.value ? 'Esconder opções' : 'Mostrar opções',
+		action: alternarAvancado,
+	}, ...(mostrarAvancado.value ? [{
 		icon: 'ti ti-package',
 		text: i18n.ts._settings.accountData,
 		to: '/settings/account-data',
 		active: currentPage.value?.route.name === 'account-data',
 	}, {
-		icon: 'ti ti-dots',
-		text: i18n.ts.other,
-		to: '/settings/other',
-		active: currentPage.value?.route.name === 'other',
-	}],
-}, {
-	items: [{
-		type: 'button',
+		type: 'button' as const,
 		icon: 'ti ti-settings-2',
 		text: i18n.ts.preferencesProfile,
 		action: async (ev: MouseEvent) => {
 			os.popupMenu(getPreferencesProfileMenu(), ev.currentTarget ?? ev.target);
 		},
+	}, ...($i?.isAdmin ? [{
+		// Plugins roda código de terceiros no cliente — administração apenas.
+		icon: 'ti ti-plug',
+		text: i18n.ts.plugins,
+		to: '/settings/plugin',
+		active: currentPage.value?.route.name === 'plugin',
 	}, {
+		// Integração de serviço expõe o Console de API — administração apenas.
+		icon: 'ti ti-link',
+		text: i18n.ts._settings.serviceConnection,
+		to: '/settings/connect',
+		active: currentPage.value?.route.name === 'connect',
+	}] : []), {
+		icon: 'ti ti-dots',
+		text: i18n.ts.other,
+		to: '/settings/other',
+		active: currentPage.value?.route.name === 'other',
+	}] : [])],
+}, {
+	items: [{
 		type: 'button',
 		icon: 'ti ti-trash',
 		text: i18n.ts.clearCache,
@@ -244,6 +279,43 @@ definePage(() => INFO.value);
 </script>
 
 <style lang="scss" scoped>
+.cartaoPerfil {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px;
+}
+
+.cartaoAvatar {
+	width: 52px;
+	height: 52px;
+	flex-shrink: 0;
+}
+
+.cartaoInfo {
+	min-width: 0;
+}
+
+.cartaoNome {
+	display: block;
+	font-weight: bold;
+}
+
+.cartaoAcct {
+	font-size: 0.85em;
+	opacity: 0.7;
+}
+
+.cartaoSub {
+	margin-top: 2px;
+	font-size: 0.8em;
+	opacity: 0.6;
+}
+
+.cartaoBotoes {
+	margin-bottom: 4px;
+}
+
 .vvcocwet {
 	&.wide {
 		> .body {

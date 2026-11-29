@@ -381,4 +381,7 @@ export const ACHIEVEMENT_TYPES = [
 	'tutorialCompleted',
 	'bubbleGameExplodingHead',
 	'bubbleGameDoubleExplodingHead',
+	// Social Nite: Círculo Social
+	'circuloSocialComplete',
+	'circuloSocialPerfect',
 ] as const;

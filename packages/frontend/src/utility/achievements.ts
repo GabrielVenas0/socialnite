@@ -85,6 +85,9 @@ export const ACHIEVEMENT_TYPES = [
 	'tutorialCompleted',
 	'bubbleGameExplodingHead',
 	'bubbleGameDoubleExplodingHead',
+	// Social Nite: Círculo Social
+	'circuloSocialComplete',
+	'circuloSocialPerfect',
 ] as const;
 
 export const ACHIEVEMENT_BADGES = {
@@ -477,6 +480,17 @@ export const ACHIEVEMENT_BADGES = {
 		img: '/fluent-emoji/1f92f.png',
 		bg: 'linear-gradient(0deg, rgb(255 77 77), rgb(247 155 214))',
 		frame: 'silver',
+	},
+	// Social Nite: Círculo Social
+	'circuloSocialComplete': {
+		img: '/fluent-emoji/2b55.png',
+		bg: 'linear-gradient(0deg, rgb(9 114 196), rgb(120 200 255))',
+		frame: 'bronze',
+	},
+	'circuloSocialPerfect': {
+		img: '/fluent-emoji/1f3c6.png',
+		bg: 'linear-gradient(0deg, rgb(9 114 196), rgb(255 214 102))',
+		frame: 'gold',
 	},
 /* @see <https://github.com/misskey-dev/misskey/pull/10365#discussion_r1155511107>
 } as const satisfies Record<typeof ACHIEVEMENT_TYPES[number], {

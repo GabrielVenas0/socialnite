@@ -157,6 +157,8 @@ import { QueueModule } from './QueueModule.js';
 import { QueueService } from './QueueService.js';
 import { LoggerService } from './LoggerService.js';
 import type { Provider } from '@nestjs/common';
+import { ServicoHashPercentual } from './ServicoHashPercentual.js';
+
 
 //#region 文字列ベースでのinjection用(循環参照対応のため)
 const $LoggerService: Provider = { provide: 'LoggerService', useExisting: LoggerService };
@@ -314,6 +316,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		QueueModule,
 	],
 	providers: [
+		ServicoHashPercentual,
 		LoggerService,
 		AbuseReportService,
 		AbuseReportNotificationService,
@@ -616,6 +619,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 		//#endregion
 	],
 	exports: [
+		ServicoHashPercentual,
 		QueueModule,
 		LoggerService,
 		AbuseReportService,

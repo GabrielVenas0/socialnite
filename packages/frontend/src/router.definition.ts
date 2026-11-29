@@ -32,6 +32,9 @@ export const ROUTE_DEF = [{
 	path: '/',
 	component: $i ? PageTimeline : page(() => import('@/pages/welcome.vue')),
 }, {
+	path: '/participants',
+	component: page(() => import('@/pages/participants.vue')),
+}, {
 	path: '/timeline',
 	component: PageTimeline,
 }, {
@@ -602,12 +605,20 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/games.vue')),
 	loginRequired: false,
 }, {
+	path: '/logic-sets',
+	component: page(() => import('@/pages/logic-sets.vue')),
+	loginRequired: false,
+}, {
 	path: '/ranking',
 	component: page(() => import('@/pages/ranking.vue')),
 	loginRequired: true,
 }, {
 	path: '/bubble-game',
 	component: page(() => import('@/pages/drop-and-fusion.vue')),
+	loginRequired: true,
+}, {
+	path: '/circulo-social',
+	component: page(() => import('@/pages/circulo-social.vue')),
 	loginRequired: true,
 }, {
 	path: '/reversi',
