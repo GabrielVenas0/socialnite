@@ -8,6 +8,7 @@ import { SelectQueryBuilder, Brackets } from 'typeorm';
 import type { NotesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { deriveViewerFeedSets } from '@/models/feed-sets.js';
+import type { PostAuthorMap, PostTagMap, PostMediaMap } from '@/models/feed-sets.js';
 
 /**
  * Parâmetros para a montagem do feed misto (cronológico + relevância).
@@ -32,8 +33,13 @@ export interface MixedFeedInput {
 	/** M: ids de usuários bloqueados/mutados (autores banidos). */
 	readonly blockedUserIds?: readonly string[];
 	readonly mutedUserIds?: readonly string[];
+	readonly authorOf?: PostAuthorMap;
+	readonly postTags?: PostTagMap;
+	readonly postMedia?: PostMediaMap;
 	/** U opcional, para derivar F/I/M/V via deriveViewerFeedSets. */
 	readonly universalPostIds?: readonly string[];
+	/** Post details aligned with universalPostIds when set-based derivation is used. */
+	readonly universalPosts?: readonly { id: string; userId: string; tags?: readonly string[]; attachedFileTypes?: readonly string[] }[];
 	/** NSFW filter ativo. */
 	readonly restrictiveNsfwFilter?: boolean;
 	/** Limite de paginação. */
@@ -85,15 +91,27 @@ export function applyMixedFeedSetOperations(
 
 	// Versão principal: deriva F/I/M/V a partir de U quando Fornecido.
 	if (input.universalPostIds && input.universalPostIds.length > 0) {
-		const authorOf = new Map();
+		const postsById = new Map((input.universalPosts ?? []).map(post => [post.id, post]));
+		const authorOf = input.authorOf ?? new Map([...input.universalPostIds].flatMap(id => {
+			const post = postsById.get(id);
+			return post ? [[id, post.userId] as const] : [];
+		}));
+		const postTags = input.postTags ?? new Map([...input.universalPostIds].flatMap(id => {
+			const post = postsById.get(id);
+			return post ? [[id, new Set(post.tags ?? [])] as const] : [];
+		}));
+		const postMedia = input.postMedia ?? new Map([...input.universalPostIds].flatMap(id => {
+			const post = postsById.get(id);
+			return post ? [[id, new Set(post.attachedFileTypes ?? [])] as const] : [];
+		}));
 		const derived = deriveViewerFeedSets(input.viewerId, {
 			universal: new Set(input.universalPostIds),
 			authorOf,
 			followingUsers: new Set(input.followeeIds ?? []),
 			interestTags: new Set(input.interestTags ?? []),
 			interestMedia: new Set(),
-			postTags: new Map(),
-			postMedia: new Map(),
+			postTags,
+			postMedia,
 			blockedUsers: new Set(input.blockedUserIds ?? []),
 			mutedUsers: new Set(input.mutedUserIds ?? []),
 			viewedPosts: new Set(input.seenPostIds ?? []),

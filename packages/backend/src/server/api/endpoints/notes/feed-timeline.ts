@@ -4,7 +4,8 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import type { DriveFilesRepository, NotesRepository } from '@/models/_.js';
+import type { BlockingsRepository, DriveFilesRepository, FollowingsRepository, MutingsRepository, NoteFavoritesRepository, NotesRepository, PromoReadsRepository } from '@/models/_.js';
+import { In } from 'typeorm';
 import { isFeedEligible } from '@/services/feed-eligibility.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
@@ -70,6 +71,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private notesRepository: NotesRepository,
 		@Inject(DI.driveFilesRepository)
 		private driveFilesRepository: DriveFilesRepository,
+		@Inject(DI.followingsRepository)
+		private followingsRepository: FollowingsRepository,
+		@Inject(DI.blockingsRepository)
+		private blockingsRepository: BlockingsRepository,
+		@Inject(DI.mutingsRepository)
+		private mutingsRepository: MutingsRepository,
+		@Inject(DI.noteFavoritesRepository)
+		private noteFavoritesRepository: NoteFavoritesRepository,
+		@Inject(DI.promoReadsRepository)
+		private promoReadsRepository: PromoReadsRepository,
 		private noteEntityService: NoteEntityService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
@@ -78,6 +89,23 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const limit = ps.limit ?? 10;
 			// U = lote carregado pela consulta (limitado por `limit`).
 			const posts = await this.notesRepository.find({ take: limit });
+			const postIds = posts.map(p => p.id);
+			const [followings, blockings, mutings, favorites, promoReads] = await Promise.all([
+				this.followingsRepository.findBy({ followerId: me.id }),
+				this.blockingsRepository.findBy({ blockerId: me.id }),
+				this.mutingsRepository.createQueryBuilder('muting')
+					.where('muting.muterId = :meId', { meId: me.id })
+					.andWhere('(muting.expiresAt IS NULL OR muting.expiresAt > :now)', { now: new Date() })
+					.getMany(),
+				this.noteFavoritesRepository.find({ where: { userId: me.id }, take: 100 }),
+				postIds.length === 0 ? Promise.resolve([]) : this.promoReadsRepository.find({ where: { userId: me.id, noteId: In(postIds) } }),
+			]);
+			const favoriteNoteIds = [...new Set(favorites.map(favorite => favorite.noteId))];
+			const favoriteNotes = favoriteNoteIds.length === 0 ? [] : await this.notesRepository.find({
+				where: { id: In(favoriteNoteIds) },
+				select: ['id', 'tags'],
+			});
+			const interestTags = new Set(favoriteNotes.flatMap(note => note.tags ?? []));
 
 			// Classificação de "post sensível": post com CW (content warning)
 			// OU que possua pelo menos um arquivo marcado como isSensitive.
@@ -112,14 +140,14 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const derived = deriveViewerFeedSets(me.id, {
 				universal: new Set(posts.map(p => p.id)),
 				authorOf: new Map(posts.map(p => [p.id, p.userId])),
-				followingUsers: new Set(),
-				interestTags: new Set(),
+				followingUsers: new Set(followings.map(following => following.followeeId)),
+				interestTags,
 				interestMedia: new Set(),
 				postTags: new Map(posts.map(p => [p.id, new Set(p.tags ?? [])])),
-				postMedia: new Map(),
-				blockedUsers: new Set(),
-				mutedUsers: new Set(),
-				viewedPosts: new Set(),
+				postMedia: new Map(posts.filter(p => (p.attachedFileTypes ?? []).length > 0).map(p => [p.id, new Set(p.attachedFileTypes)])),
+				blockedUsers: new Set(blockings.map(blocking => blocking.blockeeId)),
+				mutedUsers: new Set(mutings.map(muting => muting.muteeId)),
+				viewedPosts: new Set(promoReads.map(read => read.noteId)),
 				sensitivePosts,
 				restrictiveNsfwFilter,
 			});

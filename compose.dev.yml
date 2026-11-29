@@ -22,6 +22,8 @@ services:
     volumes:
       - ./files:/misskey/files
       - ./.config:/misskey/.config:ro
+    environment:
+      SET_BASED_FEED_ENABLED: "true"
 
   redis:
     restart: always
