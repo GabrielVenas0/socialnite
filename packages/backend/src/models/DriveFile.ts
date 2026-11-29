@@ -11,6 +11,17 @@ import { MiDriveFolder } from './DriveFolder.js';
 @Entity('drive_file')
 @Index(['userId', 'folderId', 'id'])
 export class MiDriveFile {
+	@Column({ type: 'bit', length: 64, nullable: true })
+	public phash: string | null;
+
+	@Column({ type: 'bit', length: 64, nullable: true })
+	public phashMid: string | null;
+
+	@Column({ type: 'bit', length: 64, nullable: true })
+	public phashEnd: string | null;
+
+	@Column('varchar', { length: 32, nullable: true })
+	public deduplicatedFromId: string | null;
 	@PrimaryColumn(id())
 	public id: string;
 

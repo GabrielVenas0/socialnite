@@ -43,6 +43,7 @@ import { correctFilename } from '@/misc/correct-filename.js';
 import { isMimeImage } from '@/misc/is-mime-image.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { UtilityService } from '@/core/UtilityService.js';
+import { ServicoHashPercentual, type MediaHashSignature } from '@/core/ServicoHashPercentual.js';
 
 type AddFileArgs = {
 	/** User who wish to add file */
@@ -130,6 +131,7 @@ export class DriveService {
 		private perUserDriveChart: PerUserDriveChart,
 		private instanceChart: InstanceChart,
 		private utilityService: UtilityService,
+		private servicoHashPercentual: ServicoHashPercentual,
 	) {
 		const logger = new Logger('drive', 'blue');
 		this.registerLogger = logger.createSubLogger('register', 'yellow');
@@ -147,11 +149,11 @@ export class DriveService {
 	 */
 	@bindThis
 	private async save(file: MiDriveFile, path: string, name: string, type: string, hash: string, size: number): Promise<MiDriveFile> {
-	// thunbnail, webpublic を必要なら生成
+		// thunbnail, webpublic を必要なら生成
 		const alts = await this.generateAlts(path, type, !file.uri);
 
 		if (this.meta.useObjectStorage) {
-		//#region ObjectStorage params
+			//#region ObjectStorage params
 			let [ext] = (name.match(/\.([a-zA-Z0-9_-]+)$/) ?? ['']);
 
 			if (ext === '') {
@@ -312,9 +314,9 @@ export class DriveService {
 			satisfyWebpublic = !!(
 				type !== 'image/svg+xml' && // security reason
 				type !== 'image/avif' && // not supported by Mastodon and MS Edge
-			!(metadata.exif ?? metadata.iptc ?? metadata.xmp ?? metadata.tifftagPhotoshop) &&
-			metadata.width && metadata.width <= 2048 &&
-			metadata.height && metadata.height <= 2048
+				!(metadata.exif ?? metadata.iptc ?? metadata.xmp ?? metadata.tifftagPhotoshop) &&
+				metadata.width && metadata.width <= 2048 &&
+				metadata.height && metadata.height <= 2048
 			);
 		} catch (err) {
 			this.registerLogger.warn(`sharp failed: ${err}`);
@@ -413,7 +415,7 @@ export class DriveService {
 	private async expireOldFile(user: MiRemoteUser, driveCapacity: number) {
 		const q = this.driveFilesRepository.createQueryBuilder('file')
 			.where('file.userId = :userId', { userId: user.id })
-			.andWhere('file.isLink = FALSE');
+			.andWhere('file."isLink" = FALSE');
 
 		if (user.avatarId) {
 			q.andWhere('file.id != :avatarId', { avatarId: user.avatarId });
@@ -439,7 +441,6 @@ export class DriveService {
 
 	/**
 	 * Add file to drive
-	 *
 	 */
 	@bindThis
 	public async addFile({
@@ -482,21 +483,14 @@ export class DriveService {
 		});
 		this.registerLogger.info(`${JSON.stringify(info)}`);
 
-		// 現状 false positive が多すぎて実用に耐えない
-		//if (info.porn && this.meta.disallowUploadWhenPredictedAsPorn) {
-		//	throw new IdentifiableError('282f77bf-5816-4f72-9264-aa14d8261a21', 'Detected as porn.');
-		//}
-
 		// detect name
 		const detectedName = correctFilename(
-			// DriveFile.nameは256文字, validateFileNameは200文字制限であるため、
-			// extを付加してデータベースの文字数制限に当たることはまずない
 			(name && this.driveFileEntityService.validateFileName(name)) ? name : 'untitled',
 			ext ?? info.type.ext,
 		);
 
 		if (user && !force) {
-		// Check if there is a file with the same hash
+			// Check if there is a file with the same hash
 			const matched = await this.driveFilesRepository.findOneBy({
 				md5: info.md5,
 				userId: user.id,
@@ -505,14 +499,68 @@ export class DriveService {
 			if (matched) {
 				this.registerLogger.info(`file with same hash is found: ${matched.id}`);
 				if (sensitive && !matched.isSensitive) {
-					// The file is federated as sensitive for this time, but was federated as non-sensitive before.
-					// Therefore, update the file to sensitive.
 					await this.driveFilesRepository.update({ id: matched.id }, { isSensitive: true });
 					matched.isSensitive = true;
 				}
 				return matched;
 			}
 		}
+
+		// --- INÍCIO DEDUPLICAÇÃO PERCEPTUAL (pHash / dHash) ---
+		let perceptualSignature: MediaHashSignature | null = null;
+		let perceptualMatch: MiDriveFile | null = null;
+
+		if (!isLink && !force) {
+			try {
+				const mime = info.type.mime;
+				const isTemporal = mime === 'image/gif' || mime === 'image/apng' || mime.startsWith('video/');
+				const isStaticImage = mime.startsWith('image/') && !isTemporal;
+
+				if (isStaticImage) {
+					const h = await this.servicoHashPercentual.computeImageDHash(path);
+					perceptualSignature = { phash: h, phashMid: null, phashEnd: null };
+				} else if (isTemporal) {
+					perceptualSignature = await this.servicoHashPercentual.computeTemporalDHash(path);
+				}
+
+				if (perceptualSignature) {
+					const SIMILARITY_THRESHOLD = 5;
+					const qb = this.driveFilesRepository.createQueryBuilder('file')
+						.where('file.phash IS NOT NULL')
+						.andWhere('file."deduplicatedFromId" IS NULL')
+						.andWhere('file."isLink" = FALSE');
+
+					if (perceptualSignature.phashMid && perceptualSignature.phashEnd) {
+						qb.andWhere('file.phashMid IS NOT NULL AND file.phashEnd IS NOT NULL')
+							.andWhere(
+								`(bit_count(file.phash # CAST(:h1 AS bit(64))) + bit_count(file."phashMid" # CAST(:h2 AS bit(64))) + bit_count(file."phashEnd" # CAST(:h3 AS bit(64)))) / 3.0 <= :threshold`,
+								{
+									h1: perceptualSignature.phash,
+									h2: perceptualSignature.phashMid,
+									h3: perceptualSignature.phashEnd,
+									threshold: SIMILARITY_THRESHOLD,
+								},
+							)
+							.orderBy(
+								`(bit_count(file.phash # CAST(:h1 AS bit(64))) + bit_count(file."phashMid" # CAST(:h2 AS bit(64))) + bit_count(file."phashEnd" # CAST(:h3 AS bit(64)))) / 3.0`,
+								'ASC',
+							);
+					} else {
+						qb.andWhere('file."phashMid" IS NULL')
+							.andWhere(`bit_count(file.phash # CAST(:h1 AS bit(64))) <= :threshold`, {
+								h1: perceptualSignature.phash,
+								threshold: SIMILARITY_THRESHOLD,
+							})
+							.orderBy(`bit_count(file.phash # CAST(:h1 AS bit(64)))`, 'ASC');
+					}
+
+					perceptualMatch = await qb.getOne();
+				}
+			} catch (err) {
+				this.registerLogger.warn(`Falha ao calcular hash perceptual, seguindo fluxo padrão: ${err}`);
+			}
+		}
+		// --- FIM CÁLCULO PERCEPTUAL ---
 
 		this.registerLogger.debug(`ADD DRIVE FILE: user ${user?.id ?? 'not set'}, name ${detectedName}, tmp ${path}`);
 
@@ -640,7 +688,7 @@ export class DriveService {
 
 				file = await this.driveFilesRepository.insertOne(file);
 			} catch (err) {
-			// duplicate key error (when already registered)
+				// duplicate key error (when already registered)
 				if (isDuplicateKeyValueError(err)) {
 					this.registerLogger.info(`already registered ${file.uri}`);
 
@@ -653,8 +701,43 @@ export class DriveService {
 					throw err;
 				}
 			}
+		} else if (perceptualMatch) {
+			// Agrupamento de tags/descrições entre o upload novo e o arquivo original
+			const existingTags = (perceptualMatch.comment ?? '').split(/\s+/).filter(Boolean);
+			const incomingTags = (comment ?? '').split(/\s+/).filter(Boolean);
+			const mergedComment = Array.from(new Set([...existingTags, ...incomingTags])).join(' ') || null;
+
+			if (mergedComment !== perceptualMatch.comment) {
+				await this.driveFilesRepository.update(perceptualMatch.id, { comment: mergedComment });
+			}
+
+			// Reaproveita os ponteiros físicos sem gravar arquivo duplicado em disco
+			file.storedInternal = perceptualMatch.storedInternal;
+			file.url = perceptualMatch.url;
+			file.thumbnailUrl = perceptualMatch.thumbnailUrl;
+			file.webpublicUrl = perceptualMatch.webpublicUrl;
+			file.accessKey = perceptualMatch.accessKey;
+			file.thumbnailAccessKey = perceptualMatch.thumbnailAccessKey;
+			file.webpublicAccessKey = perceptualMatch.webpublicAccessKey;
+			file.webpublicType = perceptualMatch.webpublicType;
+			file.name = detectedName;
+			file.type = perceptualMatch.type;
+			file.md5 = info.md5;
+			file.size = perceptualMatch.size;
+			file.phash = perceptualSignature?.phash ?? null;
+			file.phashMid = perceptualSignature?.phashMid ?? null;
+			file.phashEnd = perceptualSignature?.phashEnd ?? null;
+			file.deduplicatedFromId = perceptualMatch.id;
+
+			file = await this.driveFilesRepository.insertOne(file);
+			this.registerLogger.info(`Mídia deduplicada perceptualmente a partir de ${perceptualMatch.id}`);
 		} else {
-			file = await (this.save(file, path, detectedName, info.type.mime, info.md5, info.size));
+			file.phash = perceptualSignature?.phash ?? null;
+			file.phashMid = perceptualSignature?.phashMid ?? null;
+			file.phashEnd = perceptualSignature?.phashEnd ?? null;
+			file.deduplicatedFromId = null;
+
+			file = await this.save(file, path, detectedName, info.type.mime, info.md5, info.size);
 		}
 
 		this.registerLogger.succ(`drive file has been created ${file.id}`);
@@ -753,25 +836,31 @@ export class DriveService {
 
 	@bindThis
 	public async deleteFile(file: MiDriveFile, isExpired = false, deleter?: MiUser) {
-		if (file.storedInternal) {
-			this.internalStorageService.del(file.accessKey!);
+		const sharedRefs = file.accessKey
+			? await this.driveFilesRepository.count({ where: { accessKey: file.accessKey } })
+			: 1;
 
-			if (file.thumbnailUrl) {
-				this.internalStorageService.del(file.thumbnailAccessKey!);
-			}
+		if (sharedRefs <= 1) {
+			if (file.storedInternal) {
+				this.internalStorageService.del(file.accessKey!);
 
-			if (file.webpublicUrl) {
-				this.internalStorageService.del(file.webpublicAccessKey!);
-			}
-		} else if (!file.isLink) {
-			this.queueService.createDeleteObjectStorageFileJob(file.accessKey!);
+				if (file.thumbnailUrl) {
+					this.internalStorageService.del(file.thumbnailAccessKey!);
+				}
 
-			if (file.thumbnailUrl) {
-				this.queueService.createDeleteObjectStorageFileJob(file.thumbnailAccessKey!);
-			}
+				if (file.webpublicUrl) {
+					this.internalStorageService.del(file.webpublicAccessKey!);
+				}
+			} else if (!file.isLink) {
+				this.queueService.createDeleteObjectStorageFileJob(file.accessKey!);
 
-			if (file.webpublicUrl) {
-				this.queueService.createDeleteObjectStorageFileJob(file.webpublicAccessKey!);
+				if (file.thumbnailUrl) {
+					this.queueService.createDeleteObjectStorageFileJob(file.thumbnailAccessKey!);
+				}
+
+				if (file.webpublicUrl) {
+					this.queueService.createDeleteObjectStorageFileJob(file.webpublicAccessKey!);
+				}
 			}
 		}
 
@@ -780,30 +869,36 @@ export class DriveService {
 
 	@bindThis
 	public async deleteFileSync(file: MiDriveFile, isExpired = false, deleter?: MiUser) {
-		if (file.storedInternal) {
-			this.internalStorageService.del(file.accessKey!);
+		const sharedRefs = file.accessKey
+			? await this.driveFilesRepository.count({ where: { accessKey: file.accessKey } })
+			: 1;
 
-			if (file.thumbnailUrl) {
-				this.internalStorageService.del(file.thumbnailAccessKey!);
+		if (sharedRefs <= 1) {
+			if (file.storedInternal) {
+				this.internalStorageService.del(file.accessKey!);
+
+				if (file.thumbnailUrl) {
+					this.internalStorageService.del(file.thumbnailAccessKey!);
+				}
+
+				if (file.webpublicUrl) {
+					this.internalStorageService.del(file.webpublicAccessKey!);
+				}
+			} else if (!file.isLink) {
+				const promises = [];
+
+				promises.push(this.deleteObjectStorageFile(file.accessKey!));
+
+				if (file.thumbnailUrl) {
+					promises.push(this.deleteObjectStorageFile(file.thumbnailAccessKey!));
+				}
+
+				if (file.webpublicUrl) {
+					promises.push(this.deleteObjectStorageFile(file.webpublicAccessKey!));
+				}
+
+				await Promise.all(promises);
 			}
-
-			if (file.webpublicUrl) {
-				this.internalStorageService.del(file.webpublicAccessKey!);
-			}
-		} else if (!file.isLink) {
-			const promises = [];
-
-			promises.push(this.deleteObjectStorageFile(file.accessKey!));
-
-			if (file.thumbnailUrl) {
-				promises.push(this.deleteObjectStorageFile(file.thumbnailAccessKey!));
-			}
-
-			if (file.webpublicUrl) {
-				promises.push(this.deleteObjectStorageFile(file.webpublicAccessKey!));
-			}
-
-			await Promise.all(promises);
 		}
 
 		await this.deletePostProcess(file, isExpired, deleter);

@@ -7757,6 +7757,34 @@ export interface Locale extends ILocale {
                  */
                 "flavor": string;
             };
+            "_circuloSocialComplete": {
+                /**
+                 * Círculo completo
+                 */
+                "title": string;
+                /**
+                 * Terminou as 4 fases do Círculo Social.
+                 */
+                "description": string;
+                /**
+                 * Conjuntos, Venn, tabela-verdade e quantificadores na mesma partida.
+                 */
+                "flavor": string;
+            };
+            "_circuloSocialPerfect": {
+                /**
+                 * Mestre dos conjuntos
+                 */
+                "title": string;
+                /**
+                 * Fez 840 de 840 pontos no Círculo Social.
+                 */
+                "description": string;
+                /**
+                 * Nenhum erro em 24 rodadas.
+                 */
+                "flavor": string;
+            };
         };
     };
     "_role": {
