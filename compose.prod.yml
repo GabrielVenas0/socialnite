@@ -5,6 +5,8 @@ services:
     restart: always
     env_file:
       - .config/docker.env
+    environment:
+      SET_BASED_FEED_ENABLED: "true"
     volumes:
       - ./.config/default.yml:/misskey/.config/default.yml:ro
       - files:/misskey/files
