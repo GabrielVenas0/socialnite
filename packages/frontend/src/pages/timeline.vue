@@ -48,9 +48,12 @@ const tlComponent = useTemplateRef('tlComponent');
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}`;
 
-const srcWhenNotSignin = ref<'local' | 'global'>(isAvailableBasicTimeline('local') ? 'local' : 'global');
 const src = computed<TimelinePageSrc>({
-	get: () => ($i ? store.r.tl.value.src : srcWhenNotSignin.value),
+	get: () => {
+		const storedSrc = store.r.tl.value.src;
+		if ($i) return storedSrc;
+		return storedSrc === 'global' ? 'global' : 'local';
+	},
 	set: (x) => saveSrc(x),
 });
 const withRenotes = computed<boolean>({
@@ -104,7 +107,7 @@ const withSensitive = computed<boolean>({
 
 const showFixedPostForm = prefer.model('showFixedPostForm');
 
-function saveSrc(newSrc: TimelinePageSrc): void {
+function saveSrc(newSrc: TimelinePageSrc): Promise<void> {
 	const out = deepMerge({ src: newSrc }, store.s.tl);
 
 	if (newSrc.startsWith('userList:')) {
@@ -112,10 +115,7 @@ function saveSrc(newSrc: TimelinePageSrc): void {
 		out.userList = prefer.r.pinnedUserLists.value.find(l => l.id === id) ?? null;
 	}
 
-	store.set('tl', out);
-	if (['local', 'global'].includes(newSrc)) {
-		srcWhenNotSignin.value = newSrc as 'local' | 'global';
-	}
+	return store.set('tl', out);
 }
 
 function saveTlFilter(key: keyof typeof store.s.tl.filter, newValue: boolean) {
@@ -125,9 +125,17 @@ function saveTlFilter(key: keyof typeof store.s.tl.filter, newValue: boolean) {
 	}
 }
 
-function switchTlIfNeeded() {
+async function switchTlIfNeeded() {
+	await store.ready;
+
 	if (isBasicTimeline(src.value) && !isAvailableBasicTimeline(src.value)) {
-		src.value = availableBasicTimelines()[0];
+		await saveSrc(availableBasicTimelines()[0]);
+	}
+	// Visitante usa somente feeds local/global. Persista também a normalização
+	// do valor legado (por exemplo, "home" ou uma lista) para que o seletor e a
+	// timeline leiam a mesma origem.
+	if (!$i && store.r.tl.value.src !== src.value) {
+		await saveSrc(src.value);
 	}
 }
 

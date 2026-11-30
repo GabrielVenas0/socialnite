@@ -18,12 +18,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button
 				v-for="tl in navbarTimelines"
 				:key="tl"
-				v-tooltip.noDelay.right="i18n.ts._timelines[tl]"
+				v-tooltip.noDelay.right="tl === 'local' ? i18n.ts.local : i18n.ts.global"
 				class="_button"
 				:class="[$style.item, { [$style.active]: isOnTimeline && store.r.tl.value.src === tl }]"
 				@click="switchBasicTimeline(tl)"
 			>
-				<i class="ti-fw" :class="[$style.itemIcon, basicTimelineIconClass(tl)]"></i><span :class="$style.itemText">{{ i18n.ts._timelines[tl] }}</span>
+				<i class="ti-fw" :class="[$style.itemIcon, basicTimelineIconClass(tl)]"></i><span :class="$style.itemText">{{ tl === 'local' ? i18n.ts.local : i18n.ts.global }}</span>
 			</button>
 			<button v-if="$i != null" v-tooltip.noDelay.right="i18n.ts.channel" class="_button" :class="$style.item" @click="chooseChannel">
 				<i :class="$style.itemIcon" class="ti ti-device-tv ti-fw"></i><span :class="$style.itemText">{{ i18n.ts.channel }}</span>
@@ -132,12 +132,9 @@ const router = useRouter();
 // só destaca a timeline ativa quando estamos de fato na página de timeline
 const isOnTimeline = computed(() => ['/', '/timeline'].includes(router.currentRef.value.route.path));
 
-// Social Nite: a navbar mostra só "início" e "local".
-// - "global": com a federação desligada, mostra o mesmo que "local".
-// - "social": é exatamente a união de "início" e "local", então não traz nota nenhuma
-//   que já não esteja numa das duas.
-const HIDDEN_TIMELINES = ['global', 'social'];
-const navbarTimelines = computed(() => availableBasicTimelines().filter(tl => !HIDDEN_TIMELINES.includes(tl)));
+// Social Nite: expõe Local e Global com suas origens reais; Início e Social
+// não fazem parte dos feeds principais desta navbar.
+const navbarTimelines = computed(() => availableBasicTimelines().filter(tl => tl === 'local' || tl === 'global'));
 
 const props = defineProps<{
 	showWidgetButton?: boolean;

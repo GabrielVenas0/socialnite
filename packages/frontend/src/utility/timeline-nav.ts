@@ -12,8 +12,11 @@ import { store } from '@/store.js';
 import { deepMerge } from '@/utility/merge.js';
 import { mainRouter } from '@/router.js';
 
-export function switchBasicTimeline(src: BasicTimelineType): void {
-	store.set('tl', deepMerge({ src }, store.s.tl));
+export async function switchBasicTimeline(src: BasicTimelineType): Promise<void> {
+	// Não deixe a leitura inicial do IndexedDB sobrescrever uma troca feita
+	// durante a inicialização do Pizzax.
+	await store.ready;
+	await store.set('tl', deepMerge({ src }, store.s.tl));
 
 	const path = window.location.pathname;
 	if (path !== '/' && path !== '/timeline') {
