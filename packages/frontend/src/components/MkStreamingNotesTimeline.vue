@@ -332,7 +332,9 @@ function connectChannel() {
 			withReplies: props.withReplies,
 			withFiles: props.onlyFiles ? true : undefined,
 		});
-		connections.localTimeline.on('note', prepend);
+		// O canal local é global. Buscar a nova janela pelo endpoint aplica
+		// follows, silenciamentos e bloqueios antes de inserir no timeline.
+		connections.localTimeline.on('note', () => paginator.fetchNewer());
 	} else if (props.src === 'social') {
 		connections.hybridTimeline = stream.useChannel('hybridTimeline', {
 			withRenotes: props.withRenotes,
@@ -345,7 +347,9 @@ function connectChannel() {
 			withRenotes: props.withRenotes,
 			withFiles: props.onlyFiles ? true : undefined,
 		});
-		connections.globalTimeline.on('note', prepend);
+		// Reconsulta a API para que notas em tempo real também passem pelo
+		// ranking set-based ativo no endpoint.
+		connections.globalTimeline.on('note', () => paginator.fetchNewer());
 	} else if (props.src === 'mentions') {
 		connections.main = stream.useChannel('main');
 		connections.main.on('mention', prepend);
