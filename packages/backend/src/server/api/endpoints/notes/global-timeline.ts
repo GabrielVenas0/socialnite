@@ -13,6 +13,12 @@ import ActiveUsersChart from '@/core/chart/charts/active-users.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
 import { ApiError } from '../../error.js';
+import type { BlockingsRepository, FollowingsRepository, MutingsRepository, NoteFavoritesRepository, PromoReadsRepository } from '@/models/_.js';
+import { In } from 'typeorm';
+import { rankEligibleFeedPosts } from '@/services/timeline/feed-ranking.js';
+import { IdService } from '@/core/IdService.js';
+
+const SET_BASED_FEED_ENABLED = process.env.SET_BASED_FEED_ENABLED === 'true';
 
 export const meta = {
 	tags: ['notes'],
@@ -55,11 +61,22 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 	constructor(
 		@Inject(DI.notesRepository)
 		private notesRepository: NotesRepository,
+		@Inject(DI.followingsRepository)
+		private followingsRepository: FollowingsRepository,
+		@Inject(DI.blockingsRepository)
+		private blockingsRepository: BlockingsRepository,
+		@Inject(DI.mutingsRepository)
+		private mutingsRepository: MutingsRepository,
+		@Inject(DI.noteFavoritesRepository)
+		private noteFavoritesRepository: NoteFavoritesRepository,
+		@Inject(DI.promoReadsRepository)
+		private promoReadsRepository: PromoReadsRepository,
 
 		private noteEntityService: NoteEntityService,
 		private queryService: QueryService,
 		private roleService: RoleService,
 		private activeUsersChart: ActiveUsersChart,
+		private idService: IdService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			const policies = await this.roleService.getUserPolicies(me ? me.id : null);
@@ -97,7 +114,47 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}
 			//#endregion
 
-			const timeline = await query.limit(ps.limit).getMany();
+			// A janela cronológica define os cursores da página; o ranking só
+			// reordena essa janela, evitando mudar a semântica sinceId/untilId.
+			const chronological = await query.orderBy('note.id', 'DESC').limit(ps.limit).getMany();
+			let timeline = chronological;
+
+			if (SET_BASED_FEED_ENABLED && me && chronological.length > 0) {
+				const favoriteNotes = await this.noteFavoritesRepository.find({
+					where: { userId: me.id },
+					take: 100,
+				});
+				const favoriteNoteIds = [...new Set(favoriteNotes.map(favorite => favorite.noteId))];
+				const postIds = chronological.map(post => post.id);
+				const [followings, blockings, mutings, favoritedNotes, viewedPosts] = await Promise.all([
+					this.followingsRepository.findBy({ followerId: me.id }),
+					this.blockingsRepository.findBy({ blockerId: me.id }),
+					this.mutingsRepository.createQueryBuilder('muting')
+						.where('muting.muterId = :meId', { meId: me.id })
+						.andWhere('(muting.expiresAt IS NULL OR muting.expiresAt > :now)', { now: new Date() })
+						.getMany(),
+					favoriteNoteIds.length === 0 ? Promise.resolve([]) : this.notesRepository.find({
+						where: { id: In(favoriteNoteIds) },
+						select: ['id', 'tags'],
+					}),
+					this.promoReadsRepository.find({ where: { userId: me.id, noteId: In(postIds) } }),
+				]);
+				const eligible = rankEligibleFeedPosts(chronological.map(post => ({
+					...post,
+					createdAt: this.idService.parse(post.id).date,
+				})), {
+					viewerId: me.id,
+					followingUsers: new Set(followings.map(following => following.followeeId)),
+					interestTags: new Set(favoritedNotes.flatMap(note => note.tags ?? [])),
+					blockedUsers: new Set(blockings.map(blocking => blocking.blockeeId)),
+					mutedUsers: new Set(mutings.map(muting => muting.muteeId)),
+					viewedPosts: new Set(viewedPosts.map(viewed => viewed.noteId)),
+				});
+				// Conta nova/sem interesses: retornar timeline padrão explicitamente.
+				if (eligible.length > 0) {
+					timeline = eligible.map(post => chronological.find(candidate => candidate.id === post.id)!);
+				}
+			}
 
 			process.nextTick(() => {
 				if (me) {

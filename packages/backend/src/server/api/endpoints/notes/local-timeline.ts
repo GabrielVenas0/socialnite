@@ -5,7 +5,7 @@
 
 import { Brackets } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
-import type { MiMeta, NotesRepository } from '@/models/_.js';
+import type { NotesRepository, FollowingsRepository } from '@/models/_.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import ActiveUsersChart from '@/core/chart/charts/active-users.js';
@@ -14,7 +14,6 @@ import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { MiLocalUser } from '@/models/User.js';
-import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -64,17 +63,15 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		@Inject(DI.meta)
-		private serverSettings: MiMeta,
-
 		@Inject(DI.notesRepository)
 		private notesRepository: NotesRepository,
+		@Inject(DI.followingsRepository)
+		private followingsRepository: FollowingsRepository,
 
 		private noteEntityService: NoteEntityService,
 		private roleService: RoleService,
 		private activeUsersChart: ActiveUsersChart,
 		private idService: IdService,
-		private fanoutTimelineEndpointService: FanoutTimelineEndpointService,
 		private queryService: QueryService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
@@ -88,67 +85,48 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			if (ps.withReplies && ps.withFiles) throw new ApiError(meta.errors.bothWithRepliesAndWithFiles);
 
-			if (!this.serverSettings.enableFanoutTimeline) {
-				const timeline = await this.getFromDb({
-					untilId,
-					sinceId,
-					limit: ps.limit,
-					withFiles: ps.withFiles,
-					withReplies: ps.withReplies,
-				}, me);
+			// Local SocialNite é restrito a autores seguidos. Sem sessão/follows,
+			// retornar vazio evita cair acidentalmente no timeline público global.
+			if (!me) return [];
+			const followings = await this.followingsRepository.findBy({ followerId: me.id });
+			const followedUserIds = followings.map(following => following.followeeId);
+			if (followedUserIds.length === 0) return [];
 
-				process.nextTick(() => {
-					if (me) {
-						this.activeUsersChart.read(me);
-					}
-				});
-
-				return await this.noteEntityService.packMany(timeline, me);
-			}
-
-			const timeline = await this.fanoutTimelineEndpointService.timeline({
+			// Fanout redis mistura autores locais e não oferece o conjunto followed
+			// como filtro antes do limit; a consulta SQL mantém paginação correta.
+			const timeline = await this.getFromDb({
 				untilId,
 				sinceId,
+				sinceDate: ps.sinceDate,
+				untilDate: ps.untilDate,
 				limit: ps.limit,
-				allowPartial: ps.allowPartial,
-				me,
-				useDbFallback: this.serverSettings.enableFanoutTimelineDbFallback,
-				redisTimelines:
-					ps.withFiles ? ['localTimelineWithFiles']
-					: ps.withReplies ? ['localTimeline', 'localTimelineWithReplies']
-					: me ? ['localTimeline', `localTimelineWithReplyTo:${me.id}`]
-					: ['localTimeline'],
-				alwaysIncludeMyNotes: true,
-				excludePureRenotes: !ps.withRenotes,
-				dbFallback: async (untilId, sinceId, limit) => await this.getFromDb({
-					untilId,
-					sinceId,
-					limit,
-					withFiles: ps.withFiles,
-					withReplies: ps.withReplies,
-				}, me),
-			});
+				withFiles: ps.withFiles,
+				withRenotes: ps.withRenotes,
+				withReplies: ps.withReplies,
+				followedUserIds,
+			}, me);
 
-			process.nextTick(() => {
-				if (me) {
-					this.activeUsersChart.read(me);
-				}
-			});
+			process.nextTick(() => this.activeUsersChart.read(me));
 
-			return timeline;
+			return await this.noteEntityService.packMany(timeline, me);
 		});
 	}
 
 	private async getFromDb(ps: {
 		sinceId: string | null,
 		untilId: string | null,
+		sinceDate?: number,
+		untilDate?: number,
 		limit: number,
 		withFiles: boolean,
+		withRenotes: boolean,
 		withReplies: boolean,
+		followedUserIds: string[],
 	}, me: MiLocalUser | null) {
 		const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'),
-			ps.sinceId, ps.untilId)
+			ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
 			.andWhere('(note.visibility = \'public\') AND (note.userHost IS NULL) AND (note.channelId IS NULL)')
+			.andWhere('note.userId IN (:...followedUserIds)', { followedUserIds: ps.followedUserIds })
 			.innerJoinAndSelect('note.user', 'user')
 			.leftJoinAndSelect('note.reply', 'reply')
 			.leftJoinAndSelect('note.renote', 'renote')
@@ -161,6 +139,17 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		if (ps.withFiles) {
 			query.andWhere('note.fileIds != \'{}\'');
+		}
+
+		if (!ps.withRenotes) {
+			query.andWhere(new Brackets(qb => {
+				qb.where('note.renoteId IS NULL');
+				qb.orWhere(new Brackets(qb => {
+					qb.where('note.text IS NOT NULL');
+					qb.orWhere('note.fileIds != \'{}\'');
+					qb.orWhere('0 < (SELECT COUNT(*) FROM poll WHERE poll."noteId" = note.id)');
+				}));
+			}));
 		}
 
 		if (!ps.withReplies) {
